@@ -126,8 +126,8 @@ hl.config({
 		layout = "dwindle",
 		allow_tearing = false,
 		col = {
-			active_border = { colors = { "rgb(683D0C)", "rgb(151A18)" }, angle = 135 },
-			inactive_border = "rgba(0B0C1366)",
+			active_border = { colors = { "rgb(5E81AC)", "rgb(4C566A)" }, angle = 135 },
+			inactive_border = "rgba(3B4252BB)",
 		},
 	},
 })
@@ -454,6 +454,7 @@ hl.bind(mainMod .. " + " .. "code:76", hl.dsp.exec_cmd("hyprshot -m region"))
 -- Autostart
 hl.on("hyprland.start", function()
 	hl.exec_cmd("hyprpaper & swaync")
+	hl.exec_cmd("swaybg -i ~/Public/1.webp -m fill")
 	hl.exec_cmd("waybar")
 	hl.exec_cmd("hyprctl setcursor breeze_cursors 24")
 	hl.exec_cmd("/usr/libexec/xdg-desktop-portal-gtk &")
