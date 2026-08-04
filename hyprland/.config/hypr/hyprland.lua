@@ -126,8 +126,8 @@ hl.config({
 		layout = "dwindle",
 		allow_tearing = false,
 		col = {
-			active_border = { colors = { "rgb(683D0C)", "rgb(151A18)" }, angle = 135 },
-			inactive_border = "rgba(0B0C1366)",
+			active_border = { colors = { "rgb(81A1C1)", "rgb(3B4252)" }, angle = 135 },
+			inactive_border = "rgba(2E344099)",
 		},
 	},
 })
