@@ -18,7 +18,7 @@
     "modules-right": [
     "custom/fan",
     //"idle_inhibitor",
-    "bluetooth",
+    //"bluetooth",
     "pulseaudio",
     "network",
     "cpu",

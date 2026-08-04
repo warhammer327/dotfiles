@@ -1,15 +1,10 @@
 /* ===== COLOR PALETTE ===== */
 /* 
-Rich Black: #0B0C13
-Rich Black 2: #080B13  
-Sepia: #683D0C
-Eerie Black: #151A18
-Rich Black 3: #060B14
-Rich Black 4: #070C15
-Night: #0D1013
-Night 2: #0C0E12
-Rich Black 5: #0B1015
-Rich Black 6: #080D13
+Nordic Blue: #5E81AC
+Nordic Light Blue: #88C0D0
+Nordic Dark Gray: #4C566A
+Nordic Dark: #2E3440
+Nordic Darker: #3B4252
 */
 
 /* ===== GLOBAL STYLES ===== */
@@ -65,7 +60,7 @@ window#waybar.empty {
 #tray,
 #custom-notification,
 #custom-power {
-    background-color: rgba(104, 61, 12, 0.0);
+    background-color: rgba(46, 52, 64, 0.0);
     border: 2px solid transparent;
     border-radius: 5px;
     font-weight: 700;
@@ -80,12 +75,15 @@ button {
 }
 
 button:hover {
-    background: rgba(104, 61, 12, 0.3);
+    background: rgba(94, 129, 172, 0.3);
 }
 
 /* ===== WORKSPACES ===== */
 #workspaces {
-    margin: 0 2px; /* Consistent with other modules */
+    margin: 0 2px;
+    background-color: rgba(46, 52, 64, 0.6);
+    border-radius: 5px;
+    padding: 2px;
 }
 
 .modules-left > widget:first-child > #workspaces {
@@ -104,20 +102,32 @@ button:hover {
 }
 
 #workspaces button:hover {
-    background: rgba(104, 61, 12, 0.3);
+    background: rgba(94, 129, 172, 0.3);
 }
 
 #workspaces button.active {
-    background-color: #683D0C;
+    background-color: #5E81AC;
     color: #ffffff;
     font-size: 16px;
     border-radius: 3px;
 }
 
 #workspaces button.urgent {
-    background-color: #d63031;
+    background-color: #BF616A;
     border-radius: 3px;
     opacity: 0.9;
+}
+
+#workspaces button:nth-child(1),
+#workspaces button:nth-child(2),
+#workspaces button:nth-child(3),
+#workspaces button:nth-child(4),
+#workspaces button:nth-child(5),
+#workspaces button:nth-child(6),
+#workspaces button:nth-child(7),
+#workspaces button:nth-child(8),
+#workspaces button:nth-child(9) {
+    color: #ffffff;
 }
 
 /* ===== WINDOW ===== */
@@ -125,21 +135,21 @@ button:hover {
     border-radius: 5px;
     padding-left: 10px;
     padding-right: 10px;
-    background-color: rgba(104, 61, 12, 0.0);
+    background-color: rgba(46, 52, 64, 0.0);
     font-weight: bold;
     margin: 0 2px; /* Consistent spacing */
 }
 
 /* ===== INDIVIDUAL MODULES ===== */
 #clock {
-    background-color: rgba(104, 61, 12, 0.0);
+    background-color: rgba(46, 52, 64, 0.0);
     color: #ffffff;
     font-weight: 700;
     margin: 0 3px; /* Consistent spacing */
 }
 
 #custom-cmus {
-    background-color: rgba(104, 61, 12, 0.0);
+    background-color: rgba(46, 52, 64, 0.0);
     min-width: 100px;
     margin: 0 3px; /* Consistent spacing */
 }
@@ -175,7 +185,7 @@ button:hover {
 }
 
 #battery.critical:not(.charging) {
-    background-color: #d63031;
+    background-color: #BF616A;
     color: #ffffff;
 }
 
@@ -185,7 +195,7 @@ button:hover {
 }
 
 #network.disconnected {
-    background-color: #d63031;
+    background-color: #BF616A;
 }
 
 /* ===== SEPARATED NOTIFICATION + POWER MODULES ===== */
@@ -210,22 +220,22 @@ button:hover {
 }
 
 #pulseaudio:hover {
-    background-color: #683D0C;
+    background-color: #5E81AC;
 }
 
 #pulseaudio.muted {
-    background-color: #080B13;
+    background-color: #2E3440;
     color: #888888;
 }
 
 #wireplumber {
-    background-color: #151A18;
+    background-color: #3B4252;
     color: #ffffff;
     margin: 0 3px; /* Consistent spacing */
 }
 
 #wireplumber.muted {
-    background-color: #d63031;
+    background-color: #BF616A;
 }
 
 /* ===== SYSTEM TRAY ===== */
@@ -235,61 +245,61 @@ button:hover {
 
 #tray > .needs-attention {
     -gtk-icon-effect: highlight;
-    background-color: #d63031;
+    background-color: #BF616A;
 }
 
 /* ===== OTHER MODULES ===== */
 #mode {
-    background-color: #060B14;
-    box-shadow: inset 0 -3px #683D0C;
+    background-color: #2E3440;
+    box-shadow: inset 0 -3px #5E81AC;
     margin: 0 3px; /* Consistent spacing */
 }
 
 #disk {
-    background-color: #683D0C;
+    background-color: #5E81AC;
     margin: 0 3px; /* Consistent spacing */
 }
 
 #backlight {
-    background-color: #151A18;
+    background-color: #3B4252;
     margin: 0 3px; /* Consistent spacing */
 }
 
 #temperature {
-    background-color: #080B13;
+    background-color: #2E3440;
     margin: 0 3px; /* Consistent spacing */
 }
 
 #temperature.critical {
-    background-color: #d63031;
+    background-color: #BF616A;
 }
 
 #idle_inhibitor {
-    background-color: #060B14;
+    background-color: #2E3440;
     margin: 0 3px; /* Consistent spacing */
 }
 
 #idle_inhibitor.activated {
-    background-color: #683D0C;
+    background-color: #5E81AC;
     color: #ffffff;
 }
 
 #mpd {
-    background-color: #151A18;
+    background-color: #3B4252;
     color: #ffffff;
     margin: 0 3px; /* Consistent spacing */
 }
 
 #mpd.disconnected {
-    background-color: #d63031;
+    background-color: #BF616A;
 }
 
 #mpd.stopped {
-    background-color: #080B13;
+    background-color: #2E3440;
 }
 
 #mpd.paused {
-    background-color: #683D0C;
+    background-color: #5E81AC;
 }
 
 /* ===== KEYBOARD & LANGUAGE ===== */
@@ -302,7 +312,7 @@ button:hover {
 }
 
 #keyboard-state {
-    background: #151A18;
+    background: #3B4252;
     color: #ffffff;
     padding: 0;
     margin: 0 3px; /* Consistent spacing */
@@ -329,20 +339,20 @@ button:hover {
 }
 
 #privacy-item.screenshare {
-    background-color: #d63031;
+    background-color: #BF616A;
 }
 
 #privacy-item.audio-in {
-    background-color: #683D0C;
+    background-color: #5E81AC;
 }
 
 #privacy-item.audio-out {
-    background-color: #151A18;
+    background-color: #3B4252;
 }
 
 /* ===== SCRATCHPAD ===== */
 #scratchpad {
-    background: rgba(11, 12, 19, 0.8);
+    background: rgba(46, 52, 64, 0.8);
     margin: 0 3px; /* Consistent spacing */
 }
 
@@ -352,23 +362,23 @@ button:hover {
 
 /* ===== MEDIA PLAYERS ===== */
 #custom-media.custom-spotify {
-    background-color: #683D0C;
+    background-color: #5E81AC;
     margin: 0 3px; /* Consistent spacing */
 }
 
 #custom-media.custom-vlc {
-    background-color: #151A18;
+    background-color: #3B4252;
     margin: 0 3px; /* Consistent spacing */
 }
 
 /* ===== FOCUS STATES ===== */
 label:focus {
-    background-color: #060B14;
+    background-color: #2E3440;
 }
 
 /* ===== FAN MODULE STYLES ===== */
 #custom-fan {
-    background-color: rgba(104, 61, 12, 0.0);
+    background-color: rgba(46, 52, 64, 0.0);
     border: 2px solid transparent;
     border-radius: 5px;
     font-weight: 700;
