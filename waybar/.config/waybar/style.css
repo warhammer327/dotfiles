@@ -99,7 +99,7 @@ button:hover {
 #workspaces button {
     padding: 0 7px;
     background-color: transparent;
-    color: #88C0D0;
+    color: #ffffff;
     font-weight: bold;
 }
 
@@ -110,7 +110,7 @@ button:hover {
 
 #workspaces button.active {
     background-color: rgba(46, 52, 64, 0.35);
-    color: #88C0D0;
+    color: #ffffff;
     font-size: 16px;
     border-radius: 3px;
 }

@@ -199,6 +199,13 @@ hl.config({
 	},
 })
 
+-- Three finger swipe -> switch workspaces
+hl.gesture({
+	fingers = 3,
+	direction = "horizontal",
+	action = "workspace",
+})
+
 hl.config({
 	misc = {
 		force_default_wallpaper = 0,
