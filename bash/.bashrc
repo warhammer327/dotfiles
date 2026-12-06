@@ -43,6 +43,7 @@ zathura() {
 alias activenv='[ -f .venv/bin/activate ] && source .venv/bin/activate || echo ".venv not found in current directory"'
 alias oc='opencode'
 alias urp='uv run python'
+alias paath='cd nightshift/paathghor/paathghor_api'
 eval "$(starship init bash)" 2>/dev/null || true
 export GOPATH=$HOME/.go
 export EDITOR='nvim'
