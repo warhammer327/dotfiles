@@ -1,17 +1,27 @@
 #!/usr/bin/env python3
 """Animate a pixel cat along the bottom of the lock screen.
 
-hyprlock can't move widgets, so this redraws a transparent strip PNG that an
-`image { reload_time = 1 }` widget re-reads (by mtime) once a second.
+hyprlock can't move widgets, so the cat is redrawn by this script and
+hyprlock only re-reads a file. Two modes (pick one in lock.sh):
+
+  text  (default, ~10 fps) the cat is drawn as Pango markup of coloured
+        half-block characters into /tmp/lockcat-hdmi.txt, which a
+        `label { text = cmd[update:100] cat ... }` widget shows. hyprlock runs
+        that command on its resource worker thread (not the input/render
+        loop), skips an update if the previous one is still running, frees the
+        old texture each time, and no signals are involved.
+  image (1 fps) a transparent strip PNG that an `image { reload_time = 1 }`
+        widget re-reads by mtime. reload_time is whole seconds, so 1 fps max.
+        Falls back to this if PyGObject/Pango is missing.
 
 Do NOT drive it with SIGUSR2: hyprlock's SIGUSR2 handler (v0.9.8) locks a mutex
 and allocates inside the signal handler, so frequent signals eventually
 deadlock hyprlock and leave the screen locked and frozen. NEVER send SIGUSR1
 either: that unlocks hyprlock.
 
-  lockcat.py --init             write the first frame and exit
-  lockcat.py --pid <hyprlock>   animate until that process exits
-  lockcat.py --debug N DIR      write N frames to DIR, no signals
+  lockcat.py [--mode M] --init             write the first frame and exit
+  lockcat.py [--mode M] --pid <hyprlock>   animate until that process exits
+  lockcat.py [--mode M] --debug N DIR      write N frames to DIR
 """
 import argparse
 import os
@@ -25,11 +35,18 @@ from PIL import Image
 
 SPRITES = Path(__file__).resolve().parent / "sprites"
 OUT = Path("/tmp/lockcat-hdmi.png")
+OUT_TXT = Path("/tmp/lockcat-hdmi.txt")
+FONT = "CaskaydiaMono Nerd Font Mono"  # must match the cat label's font_family
+FONT_SIZE = 2    # must match the cat label's font_size
+COLOUR_STEP = 17 # text mode colour step (0, 17, ... 255: one hex digit/channel)
+GREY_TOL = 32    # text mode: pixels this close to neutral are drawn pure grey
 SCALE = 2             # sprite magnification (nearest-neighbour, stays pixel-crisp)
 W, H = 1920, 280      # H must match `size` of the image widget in hyprlock.conf
 FPS = 12              # simulation rate (keeps gait/timings natural)
-SHOW_EVERY = 1.0      # s between written frames; must match reload_time
-STEP = 3 * SCALE      # px per tick while walking (keeps paws from skating)
+SHOW_EVERY = 1.0      # image mode: s between written frames; must match reload_time
+STRIDE = 6 * SCALE    # px moved per walk frame: how far the planted paws shift
+                      # between frames in sprites/walk_*, so the paws don't skate
+WALK_TICKS = 2        # ticks each walk frame is shown (6 frames/s at FPS 12)
 MARGIN = 10
 POUNCE_ROOM = 120 * SCALE  # px of free floor needed in front for a pounce
 MIN_S, MAX_S = 20, 120  # how long each walk / sit / sleep lasts (s)
@@ -80,8 +97,11 @@ class Cat:
             pause = sec(random.uniform(0.4, 1.5)) if n < legs - 1 else 0
             walk = max(2, total // (legs - n) - pause)
             total -= walk + pause
-            for _ in range(walk // 2):
-                self.q.append(("walk", frame % 6, 2, STEP))
+            for _ in range(walk // WALK_TICKS):
+                # move once, as the pose changes, then hold: body and legs
+                # stay in step instead of gliding while a pose is held
+                self.q.append(("walk", frame % 6, 1, STRIDE))
+                self.q.append(("walk", frame % 6, WALK_TICKS - 1, 0))
                 frame += 1
             if pause:
                 self.q.append(("idle", 0, pause, 0))
@@ -168,10 +188,120 @@ class Cat:
         return img
 
 
+class TextRenderer:
+    """Draws a frame as Pango markup: each character cell is one sprite pixel
+    wide and two tall (upper/lower half block with fg/bg colours). The cat is
+    moved right by one block with letter_spacing per line, so a frame
+    stays ~20-40 KB however far right the cat is. Cell metrics are measured
+    with the same Pango/fontconfig hyprlock uses.
+
+    hyprlock draws label text with alpha 1 and then multiplies the whole
+    texture by the label colour's alpha, so the label colour must be OPAQUE
+    and empty cells are hidden per glyph with fgalpha="1" (1/65536)."""
+
+    PAD = '<span fgalpha="1" letter_spacing="{}">\u2580</span>'
+
+    def __init__(self, sprites):
+        import gi
+        gi.require_version("Pango", "1.0")
+        gi.require_version("PangoCairo", "1.0")
+        import cairo
+        from gi.repository import Pango, PangoCairo
+        cr = cairo.Context(cairo.ImageSurface(cairo.FORMAT_ARGB32, 1, 1))
+        self._layout = PangoCairo.create_layout(cr)
+        self._layout.set_font_description(Pango.FontDescription(f"{FONT} {FONT_SIZE}"))
+        self._scale = Pango.SCALE
+        self.cw = self.size("\u2580" * 100)[0] / 100          # px per column
+        self.rh = self.size("\n".join(["\u2580"] * 100))[1] / 100   # px per row
+        if not (self.cw > 0 and self.rh > 0):
+            raise RuntimeError("bad font metrics")
+        big = 1000 * 1024
+        # letter_spacing only shows when a glyph follows, so measure with one
+        self.pad0 = self.size(self.PAD.format(0) + "\u2580")[0] - self.cw
+        self.slope = (self.size(self.PAD.format(big) + "\u2580")[0] - self.cw - self.pad0) / big
+        if self.slope <= 0:
+            raise RuntimeError("letter_spacing not supported")
+        self.frames = {k: [self.convert(im) for im in v] for k, v in sprites.items()}
+
+    def size(self, markup):
+        self._layout.set_markup(markup, -1)
+        w, h = self._layout.get_size()
+        return w / self._scale, h / self._scale
+
+    def convert(self, im):
+        """Scaled sprite -> list of markup lines, same on-screen size."""
+        cols = max(1, round(im.width / self.cw))
+        rows = max(1, round(im.height / self.rh))
+        im = im.resize((cols, rows * 2), Image.NEAREST)
+        px = im.load()
+
+        def col(x, y):
+            r, g, b, a = px[x, y]
+            if a < 128:
+                return None
+            # fixed colour steps (no adaptive palette: those tint the black
+            # fur green/brown). Near-neutral pixels become pure grey, rounded
+            # down so the fur stays dark; this also merges the source's colour
+            # noise into long runs, which keeps the markup small.
+            if max(r, g, b) - min(r, g, b) < GREY_TOL:
+                v = (r * 299 + g * 587 + b * 114) // 1000 // COLOUR_STEP
+                return "#" + "%x" % (v * COLOUR_STEP >> 4) * 3
+            return "#%x%x%x" % tuple(min(255, round(c / COLOUR_STEP) * COLOUR_STEP) >> 4
+                                     for c in (r, g, b))
+
+        lines = []
+        for y in range(0, rows * 2, 2):
+            runs = []                          # [(glyph, fg, bg), count]
+            for x in range(cols):
+                t, b = col(x, y), col(x, y + 1)
+                if t and b:
+                    # same colour: background only (fills the whole cell, so
+                    # no hairline seams between rows like a full-block glyph)
+                    key = ("\u2580", None, t) if t == b else ("\u2580", t, b)
+                elif t:
+                    key = ("\u2580", t, None)
+                elif b:
+                    key = ("\u2584", b, None)
+                else:
+                    key = ("\u2580", None, None)   # invisible, exact cell width
+                if runs and runs[-1][0] == key:
+                    runs[-1][1] += 1
+                else:
+                    runs.append([key, 1])
+            out = []
+            for (g, fg, bg), n in runs:
+                if fg is None and bg is None:
+                    out.append(f'<span fgalpha="1">{g * n}</span>')
+                elif fg is None:
+                    out.append(f'<span fgalpha="1" bgcolor="{bg}">{g * n}</span>')
+                elif bg is None:
+                    out.append(f'<span color="{fg}">{g * n}</span>')
+                else:
+                    out.append(f'<span color="{fg}" bgcolor="{bg}">{g * n}</span>')
+            lines.append("".join(out))
+        return lines
+
+    def render(self, cat):
+        anim, idx = cat.cur[0], cat.cur[1]
+        lines = self.frames[(anim, "r" if cat.dir > 0 else "l")][idx]
+        left = cat.x - cat.frame().width // 2
+        pad = self.PAD.format(round((left - self.pad0) / self.slope)) if left > self.pad0 else ""
+        return "\n".join(pad + ln for ln in lines)
+
+    def key(self, cat):
+        return (cat.cur[0], cat.cur[1], cat.dir, cat.x)
+
+
 def write(img, path=OUT):
     tmp = path.with_suffix(".tmp.png")
     img.save(tmp, compress_level=1)
     os.replace(tmp, path)   # atomic: hyprlock never reads half a frame
+
+
+def write_text(text, path=OUT_TXT):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
 
 
 def alive(pid):
@@ -186,31 +316,76 @@ def alive(pid):
 
 def main():
     ap = argparse.ArgumentParser()
+    ap.add_argument("--mode", choices=("text", "image"), default="text")
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--init", action="store_true")
     g.add_argument("--pid", type=int)
     g.add_argument("--debug", nargs=2, metavar=("N", "DIR"))
     a = ap.parse_args()
 
-    cat = Cat(load())
+    sprites = load()
+    cat = Cat(sprites)
     cat.tick()
-    if a.init:
-        write(cat.render())
-        return
+    txt = None
+    if a.mode == "text":
+        try:
+            txt = TextRenderer(sprites)
+        except Exception as e:  # no PyGObject/Pango/font: fall back to 1 fps
+            print(f"lockcat: text mode unavailable ({e}); using image mode", file=sys.stderr)
+
     if a.debug:
         n, d = int(a.debug[0]), Path(a.debug[1])
         d.mkdir(parents=True, exist_ok=True)
         for i in range(n):
             cat.tick()
-            write(cat.render(), d / f"{i:04d}.png")
+            if txt:
+                write_text(txt.render(cat), d / f"{i:04d}.txt")
+            else:
+                write(cat.render(), d / f"{i:04d}.png")
         return
 
+    # the widget of the unused mode gets an empty frame
+    if txt:
+        write(Image.new("RGBA", (1, 1)))
+    else:
+        write_text("")
+    if a.init:
+        write_text(txt.render(cat)) if txt else write(cat.render())
+        return
+
+    try:
+        if txt:
+            run_text(cat, txt, a.pid)
+        else:
+            run_image(cat, a.pid)
+    finally:
+        OUT.unlink(missing_ok=True)
+        OUT_TXT.unlink(missing_ok=True)
+
+
+def run_text(cat, txt, pid):
+    # simulate at FPS and rewrite the file only when the picture changes;
+    # hyprlock polls it on its own label timer (no signals, see docstring)
+    period = 1 / FPS
+    nxt = time.monotonic()
+    last = None
+    while alive(pid):
+        cat.tick()
+        k = txt.key(cat)
+        if k != last:
+            write_text(txt.render(cat))
+            last = k
+        nxt += period
+        time.sleep(max(0, nxt - time.monotonic()))
+
+
+def run_image(cat, pid):
     # simulate at FPS but only write a frame every SHOW_EVERY s; hyprlock
     # picks it up on its own reload timer (no signals, see module docstring)
     ticks = max(1, round(FPS * SHOW_EVERY))
     nxt = time.monotonic()
     shown = cat.cur[:2]
-    while alive(a.pid):
+    while alive(pid):
         # brief poses (blink, tail flick, meow) last < 1 s; show the first new
         # pose of this second rather than whatever the last tick landed on,
         # or a sitting cat looks frozen
@@ -223,8 +398,6 @@ def main():
         write(pick or cat.render())
         nxt += SHOW_EVERY
         time.sleep(max(0, nxt - time.monotonic()))
-    OUT.unlink(missing_ok=True)
-
 
 if __name__ == "__main__":
     sys.exit(main())
