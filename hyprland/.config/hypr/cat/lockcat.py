@@ -2,8 +2,12 @@
 """Animate a pixel cat along the bottom of the lock screen.
 
 hyprlock can't move widgets, so this redraws a transparent strip PNG that an
-`image { reload_time = 0 }` widget shows, and sends hyprlock SIGUSR2 to reload
-it. NEVER send SIGUSR1: that unlocks hyprlock.
+`image { reload_time = 1 }` widget re-reads (by mtime) once a second.
+
+Do NOT drive it with SIGUSR2: hyprlock's SIGUSR2 handler (v0.9.8) locks a mutex
+and allocates inside the signal handler, so frequent signals eventually
+deadlock hyprlock and leave the screen locked and frozen. NEVER send SIGUSR1
+either: that unlocks hyprlock.
 
   lockcat.py --init             write the first frame and exit
   lockcat.py --pid <hyprlock>   animate until that process exits
@@ -12,7 +16,6 @@ it. NEVER send SIGUSR1: that unlocks hyprlock.
 import argparse
 import os
 import random
-import signal
 import sys
 import time
 from collections import deque
@@ -22,11 +25,13 @@ from PIL import Image
 
 SPRITES = Path(__file__).resolve().parent / "sprites"
 OUT = Path("/tmp/lockcat-hdmi.png")
-W, H = 1920, 260
-FPS = 12
-STEP = 3              # px per tick while walking (keeps paws from skating)
+SCALE = 2             # sprite magnification (nearest-neighbour, stays pixel-crisp)
+W, H = 1920, 280      # H must match `size` of the image widget in hyprlock.conf
+FPS = 12              # simulation rate (keeps gait/timings natural)
+SHOW_EVERY = 1.0      # s between written frames; must match reload_time
+STEP = 3 * SCALE      # px per tick while walking (keeps paws from skating)
 MARGIN = 10
-POUNCE_ROOM = 120     # px of free floor needed in front for a pounce
+POUNCE_ROOM = 120 * SCALE  # px of free floor needed in front for a pounce
 MIN_S, MAX_S = 20, 120  # how long each walk / sit / sleep lasts (s)
 
 
@@ -39,7 +44,9 @@ def load():
     out = {}
     for p in sorted(SPRITES.glob("*_*_*.png")):
         anim, idx, d = p.stem.rsplit("_", 2)
-        out.setdefault((anim, d), []).append(Image.open(p).convert("RGBA"))
+        im = Image.open(p).convert("RGBA")
+        im = im.resize((im.width * SCALE, im.height * SCALE), Image.NEAREST)
+        out.setdefault((anim, d), []).append(im)
     return out
 
 
@@ -56,7 +63,7 @@ class Cat:
         self.w_sleep = random.uniform(0.15, 0.45) / self.energy
         self.w_idle = random.uniform(0.3, 0.7)
         # start anywhere on the floor, doing anything (asleep, sitting, walking)
-        self.x = random.randint(MARGIN + 100, W - MARGIN - 100)   # centre of the cat
+        self.x = random.randint(MARGIN + 100 * SCALE, W - MARGIN - 100 * SCALE)   # centre of the cat
         random.choice((self.plan_walk, self.plan_idle, self.plan_sleep))()
 
     # ---- behaviour -------------------------------------------------------
@@ -101,8 +108,8 @@ class Cat:
         self.plan_walk()
 
     def plan_pounce(self):
-        self.q.extend([("pounce", 0, sec(0.6), 0), ("pounce", 1, 2, 8),
-                       ("pounce", 2, 3, 12), ("pounce", 3, 2, 6),
+        self.q.extend([("pounce", 0, sec(0.6), 0), ("pounce", 1, 2, 8 * SCALE),
+                       ("pounce", 2, 3, 12 * SCALE), ("pounce", 3, 2, 6 * SCALE),
                        ("pounce", 4, sec(0.6), 0)])
         self.plan_walk()
 
@@ -122,7 +129,7 @@ class Cat:
 
     def decide(self):
         room = (W - MARGIN - self.x) if self.dir > 0 else (self.x - MARGIN)
-        w_pounce = self.w_pounce if room > POUNCE_ROOM + 100 else 0
+        w_pounce = self.w_pounce if room > POUNCE_ROOM + 100 * SCALE else 0
         # every option ends by walking again, so walks never chain past MAX_S
         random.choices((self.plan_pounce, self.plan_sleep, self.plan_idle),
                        weights=(w_pounce, self.w_sleep, self.w_idle))[0]()
@@ -177,17 +184,6 @@ def alive(pid):
         return True
 
 
-def catches_usr2(pid):
-    """True if pid installed a SIGUSR2 handler (else the signal would kill it)."""
-    try:
-        for line in open(f"/proc/{pid}/status"):
-            if line.startswith("SigCgt:"):
-                return bool(int(line.split()[1], 16) >> (signal.SIGUSR2 - 1) & 1)
-    except OSError:
-        pass
-    return False
-
-
 def main():
     ap = argparse.ArgumentParser()
     g = ap.add_mutually_exclusive_group(required=True)
@@ -209,25 +205,23 @@ def main():
             write(cat.render(), d / f"{i:04d}.png")
         return
 
-    # give hyprlock a moment to install its signal handlers
-    for _ in range(50):
-        if catches_usr2(a.pid) or not alive(a.pid):
-            break
-        time.sleep(0.1)
-    if not catches_usr2(a.pid):
-        print("lockcat: hyprlock does not handle SIGUSR2; not animating", file=sys.stderr)
-        return 1
-
-    period = 1 / FPS
+    # simulate at FPS but only write a frame every SHOW_EVERY s; hyprlock
+    # picks it up on its own reload timer (no signals, see module docstring)
+    ticks = max(1, round(FPS * SHOW_EVERY))
     nxt = time.monotonic()
+    shown = cat.cur[:2]
     while alive(a.pid):
-        cat.tick()
-        write(cat.render())
-        try:
-            os.kill(a.pid, signal.SIGUSR2)
-        except ProcessLookupError:
-            break
-        nxt += period
+        # brief poses (blink, tail flick, meow) last < 1 s; show the first new
+        # pose of this second rather than whatever the last tick landed on,
+        # or a sitting cat looks frozen
+        pick = None
+        for _ in range(ticks):
+            cat.tick()
+            if pick is None and cat.cur[:2] != shown:
+                pick = cat.render()
+                shown = cat.cur[:2]
+        write(pick or cat.render())
+        nxt += SHOW_EVERY
         time.sleep(max(0, nxt - time.monotonic()))
     OUT.unlink(missing_ok=True)
 
